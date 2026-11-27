@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 
+import manifold3d as m3d
 import pytest
 
 HERE = Path(__file__).resolve().parent
@@ -8,6 +9,7 @@ STAMPS_DIR = HERE.parent
 if str(STAMPS_DIR) not in sys.path:
     sys.path.insert(0, str(STAMPS_DIR))
 
+from dovetail import DovetailSpec, make_female_dovetail_cut, make_male_dovetail
 from letter_metrics import (
     HEBREW_LETTERS,
     LetterLayout,
@@ -78,3 +80,20 @@ def test_handle_fits_within_block_and_bold_offset_widens():
         assert (maxy - miny) <= (20.0 - 5.0) + 1e-6
 
     assert bold["א"].stamp_shape.area > normal["א"].stamp_shape.area
+
+
+def test_dovetail_clearance_and_non_overlap_when_mated():
+    spec = DovetailSpec()
+    base_h = 18.0
+    # Left block ends at x=+5.0; right block starts at x=+5.0.
+    male = make_male_dovetail(base_h, x_wall=5.0, spec=spec)
+    # Female cut on neighbor's -X wall at x=5.0
+    female_cut = make_female_dovetail_cut(base_h, x_wall=5.0, spec=spec)
+
+    # Male must be strictly inside female_cut (zero volume outside female_cut in X > 5.0)
+    protruding_male = male - m3d.Manifold.cube([10, 40, 40], center=True).translate([0, 0, 10])
+    leftover = protruding_male - female_cut
+    assert leftover.volume() < 1e-4
+
+    # Clearance gap must exist (female_cut is strictly larger than male)
+    assert female_cut.volume() > protruding_male.volume()
