@@ -86,14 +86,42 @@ def _extract_glyph(font: TTFont, char: str) -> BaseGeometry:
     return _nonzero_fill(pen.contours)
 
 
-def _space_marker(width_mm: float) -> BaseGeometry:
-    """Small centered dash/bracket marker for the handle end of the space block."""
-    bar_w = min(3.4, width_mm - 3.0)
+def _safe_handle_x_zone(
+    width_mm: float,
+    dovetail_clearance_mm: float,
+    dovetail_depth_mm: float,
+) -> tuple[float, float]:
+    """Return (safe_cx, safe_w) in handle_shape coordinates.
+
+    Because build_letter_block mirrors handle_shape along X, world -X (female
+    dovetail slot) corresponds to +X in handle_shape. Leave >= 0.6 mm solid
+    wall from the female slot and >= 0.8 mm from the +X wall.
+    """
+    safe_min_x = -width_mm / 2.0 + 0.8
+    safe_max_x = width_mm / 2.0 - (dovetail_depth_mm + dovetail_clearance_mm + 0.6)
+    safe_w = safe_max_x - safe_min_x
+    if safe_w <= 0.0:
+        raise ValueError(
+            f"Block width {width_mm:.2f} mm is too narrow for handle recess with "
+            f"dovetail depth {dovetail_depth_mm:.2f} mm and clearance {dovetail_clearance_mm:.2f} mm"
+        )
+    safe_cx = (safe_min_x + safe_max_x) / 2.0
+    return safe_cx, safe_w
+
+
+def _space_marker(
+    width_mm: float,
+    dovetail_clearance_mm: float = 0.20,
+    dovetail_depth_mm: float = 2.0,
+) -> BaseGeometry:
+    """Small dash marker centered in the safe handle zone of the space block."""
+    safe_cx, safe_w = _safe_handle_x_zone(width_mm, dovetail_clearance_mm, dovetail_depth_mm)
+    bar_w = min(3.4, safe_w)
     return Polygon([
-        (-bar_w / 2, -0.6),
-        (bar_w / 2, -0.6),
-        (bar_w / 2, 0.6),
-        (-bar_w / 2, 0.6),
+        (safe_cx - bar_w / 2, -0.6),
+        (safe_cx + bar_w / 2, -0.6),
+        (safe_cx + bar_w / 2, 0.6),
+        (safe_cx - bar_w / 2, 0.6),
     ])
 
 
@@ -105,14 +133,19 @@ def compute_alphabet_layouts(
     min_width_mm: float = 8.0,
     space_width_mm: float = 7.0,
     bold_offset_mm: float = 0.0,
+    dovetail_clearance_mm: float = 0.20,
+    dovetail_depth_mm: float = 2.0,
 ) -> list[LetterLayout]:
     """Compute scaled, baseline-aligned glyph geometries and block widths."""
-    font = TTFont(font_path)
-    raw_glyphs: dict[str, BaseGeometry] = {
-        char: _extract_glyph(font, char)
-        for _, char, _ in HEBREW_LETTERS
-        if char != " "
-    }
+    if space_width_mm <= 3.0:
+        raise ValueError(f"space_width_mm must be > 3.0, got {space_width_mm}")
+
+    with TTFont(font_path) as font:
+        raw_glyphs: dict[str, BaseGeometry] = {
+            char: _extract_glyph(font, char)
+            for _, char, _ in HEBREW_LETTERS
+            if char != " "
+        }
 
     # Uniform scale so reference letter 'ח' matches ref_height_mm.
     het_bounds = raw_glyphs["ח"].bounds
@@ -124,6 +157,8 @@ def compute_alphabet_layouts(
         g = affinity.scale(geom, scale, scale, origin=(0, 0))
         if bold_offset_mm != 0.0:
             g = g.buffer(bold_offset_mm)
+            if g.is_empty:
+                raise ValueError(f"bold_offset_mm={bold_offset_mm} eroded glyph {char!r} to empty")
         scaled[char] = g
         all_miny = min(all_miny, g.bounds[1])
         all_maxy = max(all_maxy, g.bounds[3])
@@ -141,7 +176,11 @@ def compute_alphabet_layouts(
                     slug=slug,
                     width_mm=space_width_mm,
                     stamp_shape=None,
-                    handle_shape=_space_marker(space_width_mm),
+                    handle_shape=_space_marker(
+                        space_width_mm,
+                        dovetail_clearance_mm=dovetail_clearance_mm,
+                        dovetail_depth_mm=dovetail_depth_mm,
+                    ),
                 )
             )
             continue
@@ -154,18 +193,22 @@ def compute_alphabet_layouts(
         # Center horizontally on X=0, keep shared baseline on Y.
         stamp_geom = affinity.translate(g, xoff=-(minx + maxx) / 2.0, yoff=y_center_shift)
 
-        # Handle glyph: scaled slightly if needed so it never clips narrow walls.
-        max_handle_w = max(3.0, width_mm - 3.2)
+        # Handle glyph: scaled and shifted into the safe handle zone.
+        safe_cx, max_handle_w = _safe_handle_x_zone(
+            width_mm, dovetail_clearance_mm, dovetail_depth_mm
+        )
         max_handle_h = depth_mm - 5.0
         hw = stamp_geom.bounds[2] - stamp_geom.bounds[0]
         hh = stamp_geom.bounds[3] - stamp_geom.bounds[1]
         h_scale = min(1.0, max_handle_w / hw, max_handle_h / hh)
-        if h_scale < 1.0:
-            hx_mid = (stamp_geom.bounds[0] + stamp_geom.bounds[2]) / 2.0
-            hy_mid = (stamp_geom.bounds[1] + stamp_geom.bounds[3]) / 2.0
-            handle_geom = affinity.scale(stamp_geom, h_scale, h_scale, origin=(hx_mid, hy_mid))
-        else:
-            handle_geom = stamp_geom
+        hx_mid = (stamp_geom.bounds[0] + stamp_geom.bounds[2]) / 2.0
+        hy_mid = (stamp_geom.bounds[1] + stamp_geom.bounds[3]) / 2.0
+        handle_geom = (
+            affinity.scale(stamp_geom, h_scale, h_scale, origin=(hx_mid, hy_mid))
+            if h_scale < 1.0
+            else stamp_geom
+        )
+        handle_geom = affinity.translate(handle_geom, xoff=safe_cx - hx_mid)
 
         layouts.append(
             LetterLayout(

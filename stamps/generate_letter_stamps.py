@@ -18,6 +18,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import trimesh
 from shapely import affinity
+from shapely.geometry import box
 
 from dovetail import DovetailSpec, make_female_dovetail_cut, make_male_dovetail
 from generate_stamps import _fill, to_cross_section
@@ -39,12 +40,16 @@ def build_letter_block(
     base_h = height_mm - relief_mm
 
     # Base block centered at X=0, Y=0, Z in [0, base_h]
-    base = m3d.Manifold.cube([w, depth_mm, base_h], center=False).translate([-w / 2.0, -depth_mm / 2.0, 0.0])
+    base = m3d.Manifold.extrude(
+        to_cross_section(box(-w / 2.0, -depth_mm / 2.0, w / 2.0, depth_mm / 2.0)),
+        base_h,
+    )
 
-    # Add male dovetail on +X wall, cut female dovetail on -X wall
+    # Add male dovetail on +X wall; subtract female dovetail after relief union
+    # so the 0.01 mm relief overlap never protrudes into the -X slot.
     male = make_male_dovetail(base_h, x_wall=w / 2.0, spec=dovetail_spec)
     female_cut = make_female_dovetail_cut(base_h, x_wall=-w / 2.0, spec=dovetail_spec)
-    solid = base + male - female_cut
+    solid = base + male
 
     # Stamp face (+Z): mirrored horizontally so clay imprint reads correctly
     if layout.stamp_shape is not None:
@@ -52,6 +57,8 @@ def build_letter_block(
         relief = m3d.Manifold.extrude(to_cross_section(mirrored), relief_mm + 0.01)
         relief = relief.translate([0.0, 0.0, base_h - 0.01])
         solid = solid + relief
+
+    solid = solid - female_cut
 
     # Handle end (-Z): recessed unmirrored when viewed directly from -Z.
     # Looking from -Z flips X relative to +Z, so in world XY it is mirrored along X.
@@ -147,9 +154,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     font_path = resolve_font_path(args.font)
-    layouts = compute_alphabet_layouts(font_path, bold_offset_mm=args.bold_offset)
-    layouts_by_char = {lay.char: lay for lay in layouts}
     dovetail_spec = DovetailSpec(clearance_mm=args.clearance)
+    layouts = compute_alphabet_layouts(
+        font_path,
+        bold_offset_mm=args.bold_offset,
+        dovetail_clearance_mm=dovetail_spec.clearance_mm,
+        dovetail_depth_mm=dovetail_spec.depth_mm,
+    )
+    layouts_by_char = {lay.char: lay for lay in layouts}
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     wanted = set(args.letters) if args.letters else None
