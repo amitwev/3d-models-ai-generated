@@ -69,7 +69,7 @@ def resolve_font_path(font_arg: str | None = None) -> Path:
         raise FileNotFoundError(f"Font not found: {font_arg}")
 
     for candidate in sorted(FONTS_DIR.glob("*[Rr]ugatka*")):
-        if candidate.suffix.lower() in {".ttf", ".otf"}:
+        if candidate.suffix.lower() in {".ttf", ".otf", ".woff2"}:
             return candidate
     return FONTS_DIR / "Rubik-Bold.ttf"
 
@@ -147,9 +147,16 @@ def compute_alphabet_layouts(
             if char != " "
         }
 
-    # Uniform scale so reference letter 'ח' matches ref_height_mm.
+    # Uniform scale so reference letter 'ח' matches ref_height_mm,
+    # capped so the full alphabet (ascenders + descenders) fits within depth_mm.
     het_bounds = raw_glyphs["ח"].bounds
-    scale = ref_height_mm / (het_bounds[3] - het_bounds[1])
+    raw_miny = min(g.bounds[1] for g in raw_glyphs.values())
+    raw_maxy = max(g.bounds[3] for g in raw_glyphs.values())
+    max_span = depth_mm - 2.4  # 1.2 mm margin top & bottom
+    scale = min(
+        ref_height_mm / (het_bounds[3] - het_bounds[1]),
+        max_span / (raw_maxy - raw_miny),
+    )
 
     scaled: dict[str, BaseGeometry] = {}
     all_miny, all_maxy = float("inf"), float("-inf")
