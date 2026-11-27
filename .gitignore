@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Commercial fonts (excluded from git)
+stamps/fonts/*Rugatka*
+stamps/fonts/*rugatka*
