@@ -97,3 +97,29 @@ def test_dovetail_clearance_and_non_overlap_when_mated():
 
     # Clearance gap must exist (female_cut is strictly larger than male)
     assert female_cut.volume() > protruding_male.volume()
+
+
+from generate_letter_stamps import build_letter_block, main as cli_main
+
+
+def test_build_letter_block_is_watertight_and_correct_height():
+    font_path = resolve_font_path("Rubik-Bold.ttf")
+    layouts = {lay.char: lay for lay in compute_alphabet_layouts(font_path)}
+
+    _, tm_alef = build_letter_block(layouts["א"])
+    assert tm_alef.is_watertight
+    assert abs(tm_alef.bounds[0][2] - 0.0) < 1e-3
+    assert abs(tm_alef.bounds[1][2] - 20.0) < 1e-3
+
+    _, tm_space = build_letter_block(layouts[" "])
+    assert tm_space.is_watertight
+    assert abs(tm_space.bounds[1][2] - 18.0) < 1e-3
+
+
+def test_cli_generates_test_pair_and_preview(tmp_path):
+    rc = cli_main(["--letters", "אב", "--out-dir", str(tmp_path)])
+    assert rc == 0
+    assert (tmp_path / "01_alef.stl").exists()
+    assert (tmp_path / "02_bet.stl").exists()
+    assert (tmp_path / "01_alef_preview.png").exists()
+    assert (tmp_path / "word_preview.png").exists()
