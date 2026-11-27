@@ -57,3 +57,13 @@ correctly.
 Fonts in [`fonts/`](fonts) are licensed under the SIL Open Font License
 (see the `OFL-*.txt` files). `Rubik-Bold.ttf` is a static wght=700 instance of
 the Rubik variable font.
+
+## אותיות מודולריות לחיבור מילים / Modular Letter Stamps (Phase 1)
+
+סט של 28 בלוקים (22 אותיות + 5 סופיות + רווח) עם חיבור זנב-יונה (Dovetail) משני הצדדים ואות קריאה חרוטה בצד הידית:
+
+```bash
+python3 stamps/generate_letter_stamps.py                    # כל 28 החלקים
+python3 stamps/generate_letter_stamps.py --letters אב       # זוג בדיקה להתאמת חיבורים
+python3 stamps/generate_letter_stamps.py --font Rugatka.otf # שימוש בפונט מותאם אישית
+```
